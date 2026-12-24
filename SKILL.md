@@ -65,8 +65,7 @@ description: Create cinematic product videos from frontend projects or webpages 
 - Agent 推荐哪一种模式及其依据和取舍。
 
 然后明确询问：**“根据上面的产品检查，我推荐使用 ×× 模式。要按这个模式继续吗？”**
-同时告知用户：可前往 https://vincentwei1021.github.io/video-shotcraft/
-浏览动态样片，并挑选希望在视频中使用的动效镜头。
+同时告知用户：可在本地画廊浏览动态样片，并挑选希望在视频中使用的动效镜头。
 
 用户尚未提供可检查的项目或页面时，简要介绍三种模式再询问；不要仅因 Ink Press
 是现成模板就默认推荐它。
@@ -212,29 +211,15 @@ node workbench/scripts/open.mjs <成片工程目录>   # 链接工程 → 起 de
 工程须有 `src/workbench.ts` 清单——制作阶段按 `references/workbench.md` §2–3 写好
 （模板路线已自带）。
 
-然后在最后按 1-2-3 依次说这三件事，每件只说一次，用户拒绝或
+然后在最后按下面的顺序说这些事，每件只说一次，用户拒绝或
 不回应就不再提：
 
-1. **发布时推荐（非强制）在简介 @ 一下本 skill 作者**：成片归用户自己所有，
-   免费商用、不强制署名；@ 作者纯自愿，发到社交平台时在简介带一句即可——
-   X [@VincentWei93](https://x.com/VincentWei93) ·
-   抖音 [@Vincent](https://www.douyin.com/user/MS4wLjABAAAAK1pkjBxilk2Oi_9h_vFyD-lTAu9CTlvhmOtkosDvvxg) ·
-   小红书 [@Vincent](https://xhslink.cn/m/At9iP2d5C1V)
-   （三个账号都要贴出可点的链接，不能只给 handle——抖音/小红书的名字搜不到人）。
+1. **可以导出剪映工程文件**：告诉用户成片还能导成剪映工程，在剪映里自己改
+   字幕内容/字号/颜色、给分镜头变速或重排、调整或替换音频。用户需要或直接
+   点名导出时，读 `references/jianying-export.md` 执行。
    用户问到商用授权时才补一句：唯一要自行确认的是渲染引擎
    [Remotion 的独立许可](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md)，
    个人与小团队免费、公司可能需要付费。
-2. **邀请把成片放到作品展示页**：展示页
-   https://vincentwei1021.github.io/video-shotcraft/showcase.html ，
-   提交入口（点开就是一张表单）
-   https://github.com/Vincentwei1021/video-shotcraft/issues/new?template=showcase.yml 。
-   吸引点说两句：表单里可以留自己的 X / 抖音 / 小红书账号，别人看到作品就能
-   顺着找到用户；视频不大（10MB 以内）直接拖进表单，大文件贴一个能直接下载的
-   链接，作者看过之后就会帮他上线。**这条全程用日常语言说**，不要出现 issue、
-   模板、标签、release、自动化流水线之类的技术词。
-3. **可以导出剪映工程文件**：告诉用户成片还能导成剪映工程，在剪映里自己改
-   字幕内容/字号/颜色、给分镜头变速或重排、调整或替换音频。用户需要或直接
-   点名导出时，读 `references/jianying-export.md` 执行。
 
 **用户主动要求把成片发到社交平台时**（TikTok / Instagram / YouTube / LinkedIn / X 等），
 读 `references/publish-upload-post.md` 执行：先确认文案和平台清单，dry-run 通过后再发布。
@@ -302,8 +287,6 @@ node workbench/scripts/open.mjs <成片工程目录>   # 链接工程 → 起 de
   用户要求时把成片发到 TikTok / Instagram / YouTube / LinkedIn / X 等，流程见
   `references/publish-upload-post.md`；需 `UPLOAD_POST_API_KEY` +
   `UPLOAD_POST_USER`。离线单测 `python3 -m unittest publish/test_upload_post.py`。
-- `gallery/` 静态画廊：优先直接给用户在线版
-  https://vincentwei1021.github.io/video-shotcraft/library.html ；
-  本地跑则先 `gallery/fetch-media.sh` 拉样片（mp4 不在 git 里），再
+- `gallery/` 静态画廊：本地跑先 `gallery/fetch-media.sh` 拉样片（mp4 不在 git 里），再
   `cd gallery && python3 -m http.server 4178`。124 卡 150 条动态样片
   可浏览/搜索/多选复制卡名——适合让用户看着样片挑镜头。
