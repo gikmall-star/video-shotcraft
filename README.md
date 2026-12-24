@@ -57,22 +57,19 @@ sharp, on-brand and fully editable.
 
 ![Eight-second workflow loop: product → capture real pages → storyboard with shot recipe cards → animate in Remotion → beat sync and sound design → render and frame QA → MP4, Motion Workbench and JianYing draft](assets/readme/workflow.gif)
 
-## What's new
+## 最近更新 · What's new
 
 > [!IMPORTANT]
-> ### 🎬 2026-10 · Shot library refresh
-> All 216 demos were polished and reviewed. The best versions now make up
-> **124 cards / 150 shots**, with fresh Gallery previews and video-shotcraft branding.
+> ### 🎬 2026-10 · 镜头库更新
+> 全库 216 个镜头经打磨与评审，择优保留 **124 张卡 / 150 个镜头**，Gallery 样片已重新渲染，并统一采用 video-shotcraft 品牌素材。
 
-- **2026-09 · [Motion Workbench](#motion-workbench).** Keep editing the delivered film in a CapCut-style browser editor.
-- **2026-08 · [video-talkcraft](https://github.com/Vincentwei1021/video-talkcraft)**, the narration-video
-  sibling: script + voiceover in, every motion beat locked to the voice
-  ([78 narration previews](https://vincentwei1021.github.io/video-talkcraft/)).
-- **2026-08 · JianYing (CapCut CN) export.** The final film becomes an editable JianYing draft: per-shot clips,
-  native caption tracks, separate SFX/BGM tracks. Verified on JianYing Pro 11.2 for macOS
-  ([guide](references/jianying-export.md)).
+- **2026-09 · [动效工作台](#motion-workbench)**：成片交付后，在剪映式的浏览器编辑器里继续修改。
+- **2026-08 · 系列新成员 [video-talkcraft](https://github.com/Vincentwei1021/video-talkcraft)**：口播视频版，
+  给它口播稿和成品配音，所有动效节拍都钉在人声上（[78 条口播动效样片](https://vincentwei1021.github.io/video-talkcraft/)）。
+- **2026-08 · 剪映（CapCut 国内版）工程导出**：成片可导出为可编辑的剪映草稿——底片按镜头切段、
+  字幕重建为原生文本轨、SFX/BGM 独立音轨。Mac 剪映 11.2 实测验收（[方法](references/jianying-export.md)）。
 
-## ❤️ Sponsors
+## ❤️ 赞助商 Sponsors
 
 <table>
 <tr>
@@ -81,8 +78,8 @@ sharp, on-brand and fully editable.
   <a href="https://apinebula.ai/ref/HLROcb4p"><b>APINEBULA</b></a>
 </td>
 <td>
-  <p>Thanks to APINEBULA for sponsoring this project! APINEBULA is an enterprise-grade AI aggregation platform operated by 银河录像局. Backed by its parent platform's resources, it provides stable, cost-effective access to large language model APIs for developers, teams and enterprises. Access full-capability Claude, GPT, Gemini and other leading models through one API, with model pricing starting at 6% of the regular price. Enterprise services include high concurrency, formal contracts, corporate bank transfers and invoicing.</p>
-  <p><a href="https://apinebula.ai/ref/HLROcb4p">Register through this link</a> and enter the promo code <b>video</b> when topping up to get <b>10% off</b>.</p>
+  <p>感谢 APINEBULA 赞助本项目！APINEBULA 是银河录像局旗下的企业级 AI 聚合平台，背靠大平台资源，面向开发者、团队与企业用户提供稳定、高性价比的大模型 API 接入服务。平台聚合 Claude、GPT、Gemini 等主流满血模型，一个接口接入全球顶尖 AI 大模型，各大模型价格低至 0.6 折起，支持企业级高并发、正式合同、对公打款与开票服务！</p>
+  <p>使用<a href="https://apinebula.ai/ref/HLROcb4p">此链接</a>注册，并在充值时填写优惠码 <b>video</b> 即可享 <b>九折优惠</b>！</p>
 </td>
 </tr>
 <tr>
@@ -91,9 +88,9 @@ sharp, on-brand and fully editable.
   <a href="https://www.openlux.ai/register?channel=c_n68puogw"><b>OpenLux</b></a>
 </td>
 <td>
-  <p>Thank you to OpenLux for sponsoring this project! OpenLux is an all-in-one AI platform for businesses, bringing together leading AI models from major providers worldwide. With fast, reliable service and responsive technical support, OpenLux offers base pricing for Claude, OpenAI, and Gemini models as low as 8.82%, 4%, and 8% of official rates, respectively.</p>
-  <p>Exclusive offer for video-shotcraft users: Sign up through our referral link and enjoy up to 7.5% off credit top-ups!</p>
-  <p><a href="https://www.openlux.ai/register?channel=c_n68puogw">Get started with OpenLux →</a></p>
+  <p>感谢 OpenLux 赞助本项目！OpenLux 是面向企业的一站式 AI 平台，汇集全球主要供应商的领先 AI 模型，提供快速、稳定的服务和及时的技术支持。Claude、OpenAI 和 Gemini 模型的基础价格分别低至官方定价的 8.82%、4% 和 8%。</p>
+  <p>video-shotcraft 用户专享：通过推荐链接注册，账户余额充值最高可享 7.5% 的折扣！</p>
+  <p><a href="https://www.openlux.ai/register?channel=c_n68puogw">立即注册 OpenLux →</a></p>
 </td>
 </tr>
 <tr>
@@ -102,8 +99,8 @@ sharp, on-brand and fully editable.
   <a href="https://aws.amazon.com/"><b>AWS</b></a>
 </td>
 <td>
-  <p>Amazon Web Services (AWS) offers reliable, scalable cloud computing services, including compute, storage and AI.</p>
-  <p><a href="https://aws.amazon.com/">Explore AWS →</a></p>
+  <p>Amazon Web Services（AWS）提供稳定、可扩展的云计算服务，涵盖计算、存储和 AI。</p>
+  <p><a href="https://aws.amazon.com/">了解 AWS →</a></p>
 </td>
 </tr>
 </table>
