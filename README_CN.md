@@ -29,7 +29,21 @@
 
 </div>
 
-## 它做什么
+## 本仓库升级内容 · What's upgraded in this fork
+
+> 本仓库在 video-shotcraft 基础上，对成片交付后的**动效工作台（Motion Workbench）**做了一轮交互与素材编辑增强；下列能力都可在浏览器工作台内直接完成。
+> This fork enhances the post-delivery **Motion Workbench** on top of video-shotcraft, focused on interaction and asset editing. Every capability below works directly in the browser workbench.
+
+| 模块 · Module | 中文说明 | English |
+|---|---|---|
+| 界面与菜单 · UI & menus | 默认中文深色界面；属性面板里的原生系统下拉全部替换为自定义深色菜单，修复深色背景下文字被底色吞掉、看不清的问题。 | Chinese dark-themed UI by default; every native system dropdown in the inspector was replaced with a custom dark menu, fixing text swallowed by the background in dark mode. |
+| 片段素材与文案 · Clip assets & copy | 属性面板可直接修改画面图片/素材路径、取景与运镜、标题、副标题；素材路径通过弹窗选择，并自动回填当前使用的素材。 | The inspector edits the picture/asset path, camera framing & move, title and subtitle; the asset path is picked through a dialog pre-filled with the current asset. |
+| 多样转场 · Transitions | 提供软揭示、左右擦除、上下滑动、推拉/漩涡模糊、遮罩揭示、对角擦除等多种样式；可拖到切点或点选应用，调节缓动与时长，并支持复制/粘贴转场参数。 | Soft reveal, side wipes, slides, zoom/swirl blur, mask reveal, diagonal wipe and more; drag onto a cut or click to apply; tune easing and duration, and copy/paste transition params. |
+| 右键与替换素材 · Context menu & asset swap | 右键片段时保持选中状态；合成片段的「替换素材」直接写入开放的图片覆写字段（`srcOverride` / `src` / `file`），一步即可撤销。 | Right-clicking keeps the clip selected; "Replace asset" on composite clips writes the open picture override field directly, in one reversible step. |
+| 素材定位 · Asset locating | 右键素材可在系统资源管理器中定位到真实文件路径；素材面板可一键打开素材根目录，方便把项目外部素材拷进来。 | Right-click an asset to reveal its real path in the file manager; the library panel opens the asset root folder so external assets can be copied in. |
+| 片段重命名 · Rename | 右键片段即可改名，留空则恢复为卡片默认名称。 | Rename a clip from the context menu; leaving it empty restores the card name. |
+
+## 它做什么 · What it does
 
 对 Claude Code 或 Codex 说一句「给我的产品做一支宣传片」。agent 会抓取你的真实页面，从调校好的动效配方库里挑镜头，
 排分镜，用 [Remotion](https://www.remotion.dev/) 做动画，按音乐卡点剪辑，配上音效，逐帧检查，最后交给你一支
