@@ -100,6 +100,44 @@ export interface TrackData {
   clips: ClipData[];
 }
 
+/** 轨道按媒体归三组：visual 画面（镜头/叠加层）、caption 字幕、audio 声音（音乐/旁白/音效）。
+ *  solo（独奏）按组隔离：audio 组被 solo 时，画面与字幕照常（用户指定例外），只静音其余声音轨。 */
+export type TrackGroup = "visual" | "caption" | "audio";
+
+export const trackGroupOf = (name: string, label = ""): TrackGroup => {
+  const n = name ?? "";
+  const l = label ?? "";
+  if (/字幕|caption|subtitle/i.test(n)) return "caption";
+  if (
+    /音效|sfx|sound|旁白|解说|配音|voice|narration|音乐|配乐|音频|music/i.test(`${n} ${l}`)
+  )
+    return "audio";
+  return "visual";
+};
+
+/** 计算 solo 状态下被屏蔽（不渲染/不发声）的轨道 id 集合。
+ *  - 无 solo 轨：全不屏蔽。
+ *  - 声音轨被 solo：画面/字幕照常，只屏蔽其余声音轨（例外）。
+ *  - 画面/字幕轨被 solo：只留 solo 所在组，其余组屏蔽。 */
+export const computeSoloMuted = (tracks: TrackData[], soloIds: string[]): Set<string> => {
+  const muted = new Set<string>();
+  if (soloIds.length === 0) return muted;
+  const groupOf = (t: TrackData) => trackGroupOf(t.name, t.clips[0]?.label ?? "");
+  const soloGroups = new Set(
+    soloIds.map((id) => {
+      const t = tracks.find((x) => x.id === id);
+      return t ? groupOf(t) : ("visual" as TrackGroup);
+    }),
+  );
+  const soloHasAudio = soloGroups.has("audio");
+  for (const t of tracks) {
+    if (soloIds.includes(t.id)) continue;
+    const g = groupOf(t);
+    if (soloHasAudio ? g === "audio" : !soloGroups.has(g)) muted.add(t.id);
+  }
+  return muted;
+};
+
 export interface ProjectData {
   /** Visual preset; absent means the manifest's default, preserving older JSON. */
   themeId?: string;

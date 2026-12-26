@@ -1,5 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { projectDuration, useStore } from "../store";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { projectEndFrame, useStore } from "../store";
 import { Ruler } from "./Ruler";
 import { ClipView } from "./ClipView";
 import { TRANS_MIME } from "./Transitions";
@@ -9,10 +9,13 @@ import {
   transitionBoxes,
 } from "./Transitions";
 import { DRAG_MIME, readDragPayload } from "../dnd";
+import { computeSoloMuted } from "../types";
 import { useT, useTx } from "../i18n";
 import { menuJustOpened, openContextMenu, useL } from "../ui/overlays";
 
 const HEADER_W = 140;
+/** 内容右侧预留的小边距（不再留大块空白） */
+const RIGHT_PAD = 16;
 
 /** 轨道类型（轨道名 + 首个片段标签）——轨道头与片段同色，整条轨一眼分得清 */
 const trackKindOf = (name: string, label = ""): string => {
@@ -111,9 +114,14 @@ export const Timeline: React.FC = () => {
   const setShowCutMarks = useStore((s) => s.setShowCutMarks);
   const laneHeight = useStore((s) => s.laneHeight);
   const select = useStore((s) => s.select);
+  const tool = useStore((s) => s.tool);
+  const setTool = useStore((s) => s.setTool);
   const addTrack = useStore((s) => s.addTrack);
   const removeTrack = useStore((s) => s.removeTrack);
   const toggleTrackHidden = useStore((s) => s.toggleTrackHidden);
+  const toggleSolo = useStore((s) => s.toggleSolo);
+  const soloIds = useStore((s) => s.soloIds);
+  const soloMuted = computeSoloMuted(project.tracks, soloIds);
   const moveTrack = useStore((s) => s.moveTrack);
   const splitClip = useStore((s) => s.splitClip);
   const duplicateClip = useStore((s) => s.duplicateClip);
@@ -168,12 +176,20 @@ export const Timeline: React.FC = () => {
     );
   };
 
-  const duration = projectDuration(project);
-  const contentW = Math.ceil(duration * ppf) + 240;
+  const endFrame = Math.max(1, projectEndFrame(project));
+  const contentW = Math.ceil(endFrame * ppf) + RIGHT_PAD;
+  /** 适配到当前视口宽度所需的缩放（也是缩放能到的最小值，再小只会留白） */
+  const fitPpf = () => {
+    const w = scrollerRef.current?.clientWidth;
+    return w ? (w - HEADER_W - RIGHT_PAD) / endFrame : 0.05;
+  };
   const laneRefs = useRef(new Map<string, HTMLDivElement>());
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   /** 缩放锚点：让指针下的那一帧在缩放后仍停在指针处（PR 手感） */
   const anchorRef = useRef<{ frame: number; clientX: number } | null>(null);
+  /** 时间线整体横向拖拽平移中（空白轨面按住拖）；期间播放头不自动抢滚 */
+  const [panning, setPanning] = useState(false);
+  const panRef = useRef<{ startX: number; startLeft: number } | null>(null);
   useLayoutEffect(() => {
     const a = anchorRef.current;
     const el = scrollerRef.current;
@@ -184,11 +200,37 @@ export const Timeline: React.FC = () => {
     el.scrollLeft = Math.max(0, a.frame * ppf - offset);
   }, [ppf]);
 
+  /** 把播放头保持在可视区：滚到左/右缘外时只平移到留一条边距纳入视野，不居中。
+   *  退出全屏后播放头对应那一帧可能落在进入全屏前的视野外，这里自动滚到可见位置。 */
+  const ensurePlayheadVisible = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const st = useStore.getState();
+    const x = HEADER_W + st.playhead * st.pxPerFrame;
+    const margin = 70;
+    const left = el.scrollLeft;
+    const vw = el.clientWidth;
+    const max = Math.max(0, el.scrollWidth - vw);
+    let target = left;
+    if (x - margin < left) target = x - margin;
+    else if (x + margin > left + vw) target = x - vw + margin;
+    el.scrollLeft = Math.max(0, Math.min(max, target));
+  }, []);
+
+  // 播放头移动 / 跟随信号（退出全屏）时保持可见；手动平移期间不抢滚
+  useEffect(() => {
+    const un = useStore.subscribe((s, prev) => {
+      if (panning) return;
+      if (s.playhead === prev.playhead && s.followToken === prev.followToken) return;
+      ensurePlayheadVisible();
+    });
+    return un;
+  }, [ensurePlayheadVisible, panning]);
+
   // 时间线上的滚轮全部归软件管，浏览器一个都不许接：
   //  Ctrl/⌘ + 滚轮 = 横向缩放时间线（以指针所在帧为锚点，像 PR）
   //  Alt + 滚轮     = 缩放轨道行高
-  //  Shift + 滚轮   = 横向平移
-  //  纯滚轮         = 上下浏览轨道
+  //  其余滚轮（纯滚轮 / Shift + 滚轮 / 触控板双指）= 横向平移整条时间线（等价拖滚动条 / 抓手）
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
@@ -198,7 +240,7 @@ export const Timeline: React.FC = () => {
         // 阻止浏览器整页缩放（Chrome 触控板捏合也会走到这里）
         e.preventDefault();
         const dir = Math.sign(e.deltaY || e.deltaX * -1) || 1;
-        const next = Math.min(10, Math.max(0.3, st.pxPerFrame * (dir < 0 ? 1.15 : 1 / 1.15)));
+        const next = Math.min(10, Math.max(fitPpf(), st.pxPerFrame * (dir < 0 ? 1.15 : 1 / 1.15)));
         if (next === st.pxPerFrame) return;
         const box = el.getBoundingClientRect();
         const frame = Math.max(0, (e.clientX - box.left - HEADER_W + el.scrollLeft) / st.pxPerFrame);
@@ -212,10 +254,10 @@ export const Timeline: React.FC = () => {
         st.setLaneHeight(st.laneHeight + step);
         return;
       }
-      if (e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-        e.preventDefault();
-        el.scrollLeft += e.deltaY;
-      }
+      // 横向平移：触控板双指优先用横向位移，鼠标滚轮用纵向位移；Shift+滚轮也并入这里
+      e.preventDefault();
+      const pan = Math.abs(e.deltaX) >= Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      el.scrollLeft += pan;
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -230,8 +272,7 @@ export const Timeline: React.FC = () => {
   };
 
   const fit = () => {
-    const w = scrollerRef.current?.clientWidth;
-    if (w) setZoom((w - HEADER_W - 80) / duration);
+    setZoom(fitPpf());
   };
 
   /** 鼠标横坐标 → 时间线帧号（扣掉左侧轨道头宽度与滚动偏移） */
@@ -285,6 +326,35 @@ export const Timeline: React.FC = () => {
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   /** 拖动中：被拖轨道 id + 目标插入位（原数组下标，0..tracks.length） */
   const [trackDrag, setTrackDrag] = useState<{ id: string; to: number } | null>(null);
+
+  // —— 时间线整体横向平移：在空白轨面/尺外留白处按住拖拽，等价拖底部横向滚动条 ——
+  const onScrollerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const el = scrollerRef.current;
+    if (!el) return;
+    const t = e.target as HTMLElement;
+    // 抓手工具：除按钮/控件/轨道头/裁边/转场框/标尺外，片段与空白轨面都用于平移；
+    // 默认箭头：片段、裁边、转场框等各自接管拖拽，只在空白背景平移。
+    const kept =
+      tool === "hand"
+        ? "button, input, select, a, .tl-track-head, .trim, .tr-box, .ruler, .tl-corner, .vol-kf, .clip-menu, .cut-mark"
+        : "button, input, select, a, .clip, .trim, .tr-box, .tl-track-head, .ruler, .tl-corner, .vol-kf, .clip-menu, .cut-mark";
+    if (t.closest(kept)) return;
+    e.preventDefault();
+    panRef.current = { startX: e.clientX, startLeft: el.scrollLeft };
+    setPanning(true);
+    const onMove = (ev: PointerEvent) => {
+      if (!panRef.current) return;
+      el.scrollLeft = Math.max(0, panRef.current.startLeft - (ev.clientX - panRef.current.startX));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      panRef.current = null;
+      setPanning(false);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp, { once: true });
+  };
 
   const onTrackHeadDown = (trackId: string) => (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -347,7 +417,7 @@ export const Timeline: React.FC = () => {
 
   return (
     <div
-      className={`timeline${trackDrag ? " track-dragging" : ""}`}
+      className={`timeline${trackDrag ? " track-dragging" : ""}${panning ? " panning" : ""}${tool === "hand" ? " tool-hand" : ""}${ppf <= 1 ? " compact" : ""}`}
       style={
         {
           ["--lane-h" as string]: `${laneHeight}px`,
@@ -382,6 +452,16 @@ export const Timeline: React.FC = () => {
         >
           {t("tl.del")}
         </button>
+        <button
+          className={`btn${tool === "hand" ? " on" : ""}`}
+          title={L(
+            "抓手工具：按住拖拽平移时间线（H 切换，按 V 回到箭头）",
+            "Hand tool: drag to pan the timeline (H toggles, V returns to arrow)",
+          )}
+          onClick={() => setTool(tool === "hand" ? "arrow" : "hand")}
+        >
+          ✋ {L("抓手", "Hand")}
+        </button>
         <span className="tl-sep" />
         <button className="btn" onClick={addTrack} title={t("tl.addTrack.title")}>
           {t("tl.addTrack")}
@@ -414,15 +494,18 @@ export const Timeline: React.FC = () => {
         <span className="dim">{t("tl.zoom")}</span>
         <input
           type="range"
-          min={0.3}
+          min={fitPpf()}
           max={8}
-          step={0.1}
+          step={0.05}
           value={ppf}
           title={L(
             "Ctrl/⌘ + 滚轮 = 以指针为锚点缩放时间线；Alt + 滚轮 = 缩放轨道行高",
             "Ctrl/Cmd+wheel = zoom timeline at cursor; Alt+wheel = track height",
           )}
-          onChange={(e) => setZoom(Number(e.target.value))}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setZoom(Math.min(10, Math.max(fitPpf(), v)));
+          }}
           style={{ width: 120 }}
         />
       </div>
@@ -430,6 +513,7 @@ export const Timeline: React.FC = () => {
       <div
         className="tl-scroller"
         ref={scrollerRef}
+        onPointerDown={onScrollerDown}
         onContextMenu={(e) => {
           // 片段 / 轨道 / 轨道头已各自接管（它们会 stopPropagation 或刚开过菜单），
           // 这里接管时间尺、空白区、轨道下方的留白——时间线上任何一处右键都有菜单
@@ -441,7 +525,7 @@ export const Timeline: React.FC = () => {
         <div className="tl-content" style={{ width: contentW + HEADER_W }}>
           <div className="tl-ruler-row">
             <div className="tl-corner" style={{ width: HEADER_W }} />
-            <Ruler durationFrames={duration} contentW={contentW} />
+            <Ruler durationFrames={endFrame} contentW={contentW} />
           </div>
 
           {project.tracks.map((track) => (
@@ -483,6 +567,20 @@ export const Timeline: React.FC = () => {
                     ⋮
                   </button>
                   <button
+                    className={`mini solo-btn${soloIds.includes(track.id) ? " solo-on" : ""}`}
+                    title={
+                      soloIds.includes(track.id)
+                        ? L("取消独奏", "Unsolo")
+                        : L("独奏：只听/只看这一轨", "Solo")
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSolo(track.id);
+                    }}
+                  >
+                    S
+                  </button>
+                  <button
                     className="mini"
                     title={track.hidden ? t("tl.showTrack") : t("tl.hideTrack")}
                     onClick={() => toggleTrackHidden(track.id)}
@@ -505,7 +603,7 @@ export const Timeline: React.FC = () => {
                 </span>
               </div>
               <div
-                className={`tl-lane${track.hidden ? " hidden-track" : ""}`}
+                className={`tl-lane${track.hidden ? " hidden-track" : ""}${soloMuted.has(track.id) ? " solo-muted" : ""}`}
                 ref={(el) => {
                   if (el) laneRefs.current.set(track.id, el);
                   else laneRefs.current.delete(track.id);
@@ -516,6 +614,8 @@ export const Timeline: React.FC = () => {
                   if (e.button === 0) select(null);
                 }}
                 onContextMenu={(e) => {
+                  // 片段 / 轨道头已在子级接管并开过菜单 → 不覆盖它们的片段菜单
+                  if (menuJustOpened()) return;
                   e.preventDefault();
                   e.stopPropagation();
                   const rect = e.currentTarget.getBoundingClientRect();

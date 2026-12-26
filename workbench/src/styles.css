@@ -470,10 +470,12 @@ select.btn option:checked {
   background: var(--panel); border-bottom: 1px solid var(--line);
 }
 .ruler {
-  position: relative; height: 26px; flex: none;
+  position: relative; height: 26px; flex: none; overflow: hidden;
   background: var(--panel); border-bottom: 1px solid var(--line);
+  /* 标尺只做播放头左右定位（scrub），不参与时间线平移，光标固定为左右箭头 */
   cursor: ew-resize;
 }
+.ruler, .ruler * { cursor: ew-resize; }
 .tick { position: absolute; bottom: 0; width: 1px; height: 6px; background: rgba(255, 255, 255, 0.22); }
 .tick.major { height: 10px; background: rgba(255, 255, 255, 0.4); }
 .tick-label {
@@ -506,10 +508,22 @@ select.btn option:checked {
 .track-name { flex: 1; min-width: 0; font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .track-actions { display: flex; gap: 2px; flex: none; }
 .track-actions .mini { padding: 2px 6px; }
+/* 独奏（solo）激活：强调色高亮，一眼认出哪轨在独奏 */
+.track-actions .mini.solo-on {
+  color: var(--accent); background: rgba(10, 132, 255, 0.16);
+  font-weight: 700; box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.55);
+}
 
 /* 轨道拖拽排序 */
 .tl-row.dragging { opacity: 0.45; }
 .timeline.track-dragging, .timeline.track-dragging * { cursor: grabbing !important; user-select: none; }
+/* 时间线整体平移拖拽：按住空白轨面拖动时全域抓握 */
+.timeline.panning, .timeline.panning * { cursor: grabbing !important; user-select: none; }
+/* 抓手工具：时间线全域抓手光标；标尺、按钮等保留各自光标，拖拽中变抓取态 */
+.timeline.tool-hand, .timeline.tool-hand * { cursor: grab !important; }
+.timeline.tool-hand .ruler, .timeline.tool-hand .ruler * { cursor: ew-resize !important; }
+.timeline.tool-hand button, .timeline.tool-hand select, .timeline.tool-hand input { cursor: pointer !important; }
+.timeline.tool-hand.panning, .timeline.tool-hand.panning * { cursor: grabbing !important; user-select: none; }
 .track-drop-line {
   position: absolute; left: 0; right: 0; height: 2px;
   background: var(--accent); z-index: 7; pointer-events: none;
@@ -528,6 +542,11 @@ select.btn option:checked {
   border-bottom: 1px solid var(--line);
 }
 .tl-lane.hidden-track { opacity: 0.35; }
+/* solo 独奏时被压掉的轨：时间线上置灰，但不删除、可随时取消 solo 恢复 */
+.tl-lane.solo-muted { opacity: 0.3; }
+/* 空白轨面：按住拖拽 = 整体横向平移时间线（抓手） */
+.tl-lane { cursor: grab; }
+.timeline.panning .tl-lane { cursor: grabbing; }
 
 /* clip —— 整块按轨道类型上色（PR 式），不再靠片段前端的彩色竖条区分 */
 .clip {
@@ -537,7 +556,7 @@ select.btn option:checked {
   border: 0; border-left: 3px solid rgba(0, 0, 0, 0.28);
   box-shadow: inset 0 0 0 1px var(--clip-ring, rgba(255, 255, 255, 0.07)),
     inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(0, 0, 0, 0.3);
-  border-radius: 7px; cursor: grab; overflow: hidden;
+  border-radius: 7px; cursor: default; overflow: hidden;
   transition: box-shadow 0.12s;
 }
 /* 镜头 / AI 视频素材：PR 视频轨的蓝灰 */
@@ -565,7 +584,6 @@ select.btn option:checked {
   --clip-bg1: #3c3c44; --clip-bg2: #2f2f36;
   --clip-accent: #a8b2c0; --clip-ring: rgba(255, 255, 255, 0.09);
 }
-.clip:active { cursor: grabbing; }
 .clip.selected {
   box-shadow: 0 0 0 2px var(--clip-accent, var(--accent)), 0 1px 10px rgba(10, 132, 255, 0.35);
 }
@@ -610,6 +628,20 @@ select.btn option:checked {
 }
 .clip:hover .clip-menu, .clip.selected .clip-menu { opacity: 1; }
 .clip-menu:hover { background: var(--accent); color: #fff; }
+
+/* 缩放较远（适配全片 compact）：裁切把手、菜单、转场拖动杆与标签隐藏；
+   片段标题保留，按方块宽度截断——能放下的字就显示（哪怕一两个），窄到放不下整字才空着；
+   时长 / 角标在小视图让位，不占地方 */
+.timeline.compact .clip-menu { display: none; }
+.timeline.compact .trim { display: none; }
+.timeline.compact .tr-grip { display: none; }
+.timeline.compact .tr-box-tag { display: none; }
+.timeline.compact .clip-label { padding: 0 4px; gap: 0; min-width: 0; }
+.timeline.compact .clip-meta { display: none; }
+.timeline.compact .clip-name {
+  font-size: 11px; line-height: 1.25; min-width: 0; max-width: 100%;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 
 /* 播放头（Apple 系统红） */
 .playhead {
@@ -882,7 +914,8 @@ select.btn option:checked {
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 6;
+  /* 低于左侧吸顶轨道头（z5）：框从轨面左缘溢出时应由轨道头遮挡，不能压到轨道头上 */
+  z-index: 3;
   pointer-events: none;
 }
 .tr-box-in {

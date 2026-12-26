@@ -250,10 +250,12 @@ export const App: React.FC = () => {
         e.preventDefault();
         togglePlay();
       } else if (e.key === "Backspace" || e.key === "Delete") {
-        // 选中转场时删的是转场（设为硬切），不是整段素材
+        // 选中转场时删的是转场（设为硬切，两段直接切换），不是整段素材
         if (s.selectedTransition) {
           s.commit();
           s.updateClipProps(s.selectedTransition, { transFrames: "0" });
+          // 硬切后该切点不再是可编辑转场：清掉选中态，避免残留一条高亮线、面板还停在转场
+          s.selectTransition(null);
         } else if (s.selectedClipId) s.removeClip(s.selectedClipId);
       } else if (e.key.toLowerCase() === "s" && !e.metaKey && !e.ctrlKey) {
         if (s.selectedClipId) s.splitClip(s.selectedClipId, s.playhead);
@@ -270,9 +272,16 @@ export const App: React.FC = () => {
       } else if (e.key.toLowerCase() === "x" && (e.metaKey || e.ctrlKey)) {
         if (s.selectedClipId) s.copyClip(s.selectedClipId, true);
       } else if (e.key.toLowerCase() === "v" && (e.metaKey || e.ctrlKey)) {
-        // 选中转场时粘贴的是转场参数，不动素材
+        // 选中转场框：贴到这个切点；选中普通片段且剪贴板里是转场参数：贴到该片段入点转场；否则粘贴片段
         if (s.selectedTransition && s.transitionClipboard) s.pasteTransition(s.selectedTransition);
-        else s.pasteClipAt(null, s.playhead);
+        else if (s.selectedClipId && s.transitionClipboard) {
+          s.pasteTransition(s.selectedClipId);
+          s.selectTransition(s.selectedClipId);
+        } else s.pasteClipAt(null, s.playhead);
+      } else if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        s.setTool(s.tool === "hand" ? "arrow" : "hand");
+      } else if (e.key.toLowerCase() === "v" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        s.setTool("arrow");
       } else if (e.key === "Escape") {
         if (s.selectedTransition) s.selectTransition(null);
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {

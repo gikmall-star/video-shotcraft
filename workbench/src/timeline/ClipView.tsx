@@ -56,6 +56,7 @@ export const ClipView: React.FC<{
   const commit = useStore((s) => s.commit);
   const updateClip = useStore((s) => s.updateClip);
   const moveClipToTrack = useStore((s) => s.moveClipToTrack);
+  const tool = useStore((s) => s.tool);
 
   const card = CARDS[clip.cardId];
   const L = useL();
@@ -186,6 +187,8 @@ export const ClipView: React.FC<{
 
   const onBodyDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
+    // 抓手工具下：片段也用于整体平移时间线，不启动片段拖拽，事件冒泡给滚动区平移手势
+    if (tool === "hand") return;
     e.stopPropagation();
     select(clip.id);
     commit();
@@ -215,6 +218,7 @@ export const ClipView: React.FC<{
 
   const onTrimDown = (side: "left" | "right") => (e: React.PointerEvent) => {
     if (e.button !== 0) return;
+    if (tool === "hand") return;
     e.stopPropagation();
     select(clip.id);
     commit();
@@ -376,7 +380,7 @@ export const ClipView: React.FC<{
       className={`clip kind-${clipKind(clip.cardId, card?.kind, trackName, clip.label)}${selected ? " selected" : ""}`}
       style={{
         left: clip.start * ppf,
-        width: Math.max(8, clip.duration * ppf),
+        width: Math.max(ppf < 1 ? 14 : 8, clip.duration * ppf),
       }}
       onPointerDown={onBodyDown}
       onContextMenu={onContextMenu}

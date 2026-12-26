@@ -242,18 +242,29 @@ export const PreviewPanel: React.FC = () => {
   const [cssFull, setCssFull] = useState(false);
   const full = nativeFull || cssFull;
   useEffect(() => {
-    const onChange = () => setNativeFull(document.fullscreenElement === panelRef.current);
+    const onChange = () => {
+      const entering = document.fullscreenElement === panelRef.current;
+      if (!entering) {
+        // 退出原生全屏（含按 Esc）：重挂窗口 Player 前把当前帧存进 fsFrame，
+        // 否则新实例回到进入全屏前的旧帧，播放头停在原始位置。
+        fsFrame.current = useStore.getState().playhead;
+        useStore.getState().nudgeFollow();
+      }
+      setNativeFull(entering);
+    };
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
   const toggleFull = useCallback(() => {
     fsFrame.current = useStore.getState().playhead;
     if (document.fullscreenElement) {
+      useStore.getState().nudgeFollow();
       void document.exitFullscreen?.().catch(() => {});
       setCssFull(false);
       return;
     }
     if (cssFull) {
+      useStore.getState().nudgeFollow();
       setCssFull(false);
       return;
     }
@@ -270,6 +281,8 @@ export const PreviewPanel: React.FC = () => {
       const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || ae?.isContentEditable;
       if (typing) return;
       if (e.key === "Escape" && cssFull) {
+        fsFrame.current = useStore.getState().playhead;
+        useStore.getState().nudgeFollow();
         setCssFull(false);
         return;
       }

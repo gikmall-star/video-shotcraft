@@ -11,7 +11,7 @@ import { upgradeLegacyTheme } from './theme';
 import { t } from "./i18n";
 import { findLinkCandidate, linkCaptionsToVoice, linkPartners } from "./linking";
 
-export { projectDuration } from "./types";
+export { projectDuration, projectEndFrame } from "./types";
 
 const STORAGE_KEY = "shotcraft-workbench-project-v1";
 
@@ -89,6 +89,16 @@ interface WorkbenchState {
   transitionClipboard: { transKind: string; transFrames: string; transEase: string } | null;
   /** 时间线上是否显示「硬切」标记（=0 帧的那个细标记）。关掉后时间线只剩真正的转场框 */
   showCutMarks: boolean;
+  /** 时间线工具：arrow = 选择/默认箭头；hand = 抓手（整体平移时间线） */
+  tool: "arrow" | "hand";
+  /** 视野跟随信号：自增一次即要求时间线把播放头滚入可视区（退出全屏等场景） */
+  followToken: number;
+  /** 请求时间线把播放头保持在可视区内（不改动工程） */
+  nudgeFollow: () => void;
+  /** 独奏（solo）激活的轨道 id 列表：临时监听态，不落盘、不进工程文件、不进撤销栈 */
+  soloIds: string[];
+  /** 切换某轨的独奏状态；再点一次取消 */
+  toggleSolo: (trackId: string) => void;
 
   /** 一次编辑手势开始前调用：压入撤销快照 */
   commit: () => void;
@@ -137,8 +147,12 @@ interface WorkbenchState {
   pasteTransition: (clipId: string) => void;
   /** 显示 / 隐藏时间线上的硬切标记 */
   setShowCutMarks: (v: boolean) => void;
+  /** 切换时间线工具（arrow 默认箭头 / hand 抓手） */
+  setTool: (tool: "arrow" | "hand") => void;
   /** 全片切点统一运镜接续方式（'continuous' | 'settle'），只影响带 autoFrames 的镜头段 */
   setAllMotionContinuity: (v: string) => void;
+  /** 把还没挂转场（硬切 / 原片自动）的镜头段统一补成标准叠化 dissolve；已显式挂转场的片段不动 */
+  fillMissingDissolve: (frames?: number) => void;
   /** 粘贴到指定轨道的指定帧；缺省落到播放头 + 最下层轨道 */
   pasteClipAt: (trackId: string | null, at: number) => void;
   renameTrack: (trackId: string, name: string) => void;
@@ -166,7 +180,11 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   future: [],
   clipboard: null,
   transitionClipboard: null,
-  showCutMarks: true,
+  // 硬切（0 帧）标记默认隐藏：删除转场后两段直接切换，时间线上不留线；需要查看切点时再从工具栏打开「硬切标记」
+  showCutMarks: false,
+  tool: "arrow",
+  followToken: 0,
+  soloIds: [],
 
   commit: () =>
     set((s) => ({ past: [...s.past.slice(-49), clone(s.project)], future: [] })),
@@ -209,7 +227,7 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   setPlayhead: (f) => set({ playhead: Math.max(0, Math.round(f)) }),
   setPlaying: (b) => set({ playing: b }),
   setZoom: (pxPerFrame) =>
-    set({ pxPerFrame: Math.min(10, Math.max(0.3, pxPerFrame)) }),
+    set({ pxPerFrame: Math.min(10, Math.max(0.05, pxPerFrame)) }),
   setLaneHeight: (px) => set({ laneHeight: Math.min(160, Math.max(34, Math.round(px))) }),
   setPreview: (p) => set({ previewItem: p }),
 
@@ -240,6 +258,14 @@ export const useStore = create<WorkbenchState>((set, get) => ({
         const t = d.tracks.find((t) => t.id === trackId);
         if (t) t.hidden = !t.hidden;
       }),
+    }));
+  },
+
+  toggleSolo: (trackId) => {
+    set((s) => ({
+      soloIds: s.soloIds.includes(trackId)
+        ? s.soloIds.filter((id) => id !== trackId)
+        : [...s.soloIds, trackId],
     }));
   },
 
@@ -462,7 +488,8 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   copyClip: (clipId, cut) => {
     const hit = findClip(get().project, clipId);
     if (!hit) return;
-    set({ clipboard: clone(hit.clip) });
+    // 片段剪贴板与转场剪贴板互斥：避免上一次残留的转场参数干扰下次粘贴
+    set({ clipboard: clone(hit.clip), transitionClipboard: null });
     if (cut) get().removeClip(clipId);
   },
 
@@ -476,12 +503,18 @@ export const useStore = create<WorkbenchState>((set, get) => ({
         transFrames: String(p.transFrames ?? ""),
         transEase: String(p.transEase ?? ""),
       },
+      clipboard: null,
     });
   },
 
   pasteTransition: (clipId) => {
     const cb = get().transitionClipboard;
     if (!cb) return;
+    const hit0 = findClip(get().project, clipId);
+    if (!hit0) return;
+    // 只给声明了转场属性的片段（镜头段）贴参数；字幕/音乐/音效等轨道不带入点转场
+    const card = CARDS[hit0.clip.cardId];
+    if (!card?.schema.some((f) => f.key === "transFrames")) return;
     get().commit();
     set((s) => ({
       project: mutateProject(s.project, (d) => {
@@ -493,6 +526,10 @@ export const useStore = create<WorkbenchState>((set, get) => ({
 
   setShowCutMarks: (v) => set({ showCutMarks: v }),
 
+  setTool: (tool) => set({ tool }),
+
+  nudgeFollow: () => set((s) => ({ followToken: s.followToken + 1 })),
+
   setAllMotionContinuity: (v) => {
     get().commit();
     set((s) => ({
@@ -500,6 +537,29 @@ export const useStore = create<WorkbenchState>((set, get) => ({
         for (const track of d.tracks)
           for (const clip of track.clips)
             if (clip.props && "autoFrames" in clip.props) clip.props.motionContinuity = v;
+      }),
+    }));
+  },
+
+  fillMissingDissolve: (frames) => {
+    const n = Math.max(1, Math.min(60, Math.round(frames ?? 12)));
+    get().commit();
+    set((s) => ({
+      project: mutateProject(s.project, (d) => {
+        for (const track of d.tracks)
+          for (const clip of track.clips) {
+            const p = clip.props;
+            if (!p || !("transFrames" in p)) continue;
+            const kind = String(p.transKind ?? "").trim();
+            const raw = String(p.transFrames ?? "").trim();
+            const existing = Number(raw);
+            // 已显式挂转场（选过类型，或落下正帧数）→ 保留不动；硬切 0 / 空自动才补
+            const hasTransition =
+              kind !== "" || (raw !== "" && Number.isFinite(existing) && existing > 0);
+            if (hasTransition) continue;
+            p.transKind = "dissolve";
+            p.transFrames = String(n);
+          }
       }),
     }));
   },
@@ -531,27 +591,131 @@ export const useStore = create<WorkbenchState>((set, get) => ({
   },
 }));
 
-// —— 自动保存：每次改动 800ms 防抖落 localStorage；关页/切后台时立即落盘 ——
+// —— 自动保存 + 跨浏览器自动同步 ——
+// 磁盘主文件（/api/project）是跨浏览器共享的那份；localStorage 仅作后端不可用时的离线兜底。
+// 运行中定时轮询磁盘指纹：别的浏览器改了工程，本浏览器自动拉取覆盖，无需手动刷新。
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let syncTimer: ReturnType<typeof setInterval> | undefined;
+/** 外部（磁盘同步）正在覆盖内存，避免 subscribe 把它记成本地未保存改动 */
+let applyingExternal = false;
+/** 本地有尚未落盘的改动：轮询到外部更新时先不覆盖，避免冲掉正在编辑的内容 */
+let dirty = false;
+/** 上次已知的磁盘指纹（mtime:size），null = 还没对齐过 */
+let lastFingerprint: string | null = null;
+
+const fingerprint = (mtime: number, size: number) => `${mtime}:${size}`;
+
+const diskSave = async (project: ProjectData): Promise<string | null> => {
+  try {
+    const r = await fetch("/api/project", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project }),
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j.mtime != null ? fingerprint(Number(j.mtime), Number(j.size)) : null;
+  } catch {
+    return null;
+  }
+};
+
+const diskLoad = async (): Promise<ProjectData | null> => {
+  try {
+    const r = await fetch("/api/project");
+    if (!r.ok) return null;
+    const data = await r.json();
+    const p = data?.project;
+    if (p && Array.isArray(p.tracks)) return upgradeLegacyTheme(p, MANIFEST, CARDS);
+  } catch {
+    /* 后端不可用：回退 localStorage */
+  }
+  return null;
+};
+
+/** 轻量指纹：只回 mtime+size，不拉整份 JSON */
+const diskMeta = async (): Promise<string | null> => {
+  try {
+    const r = await fetch("/api/project/meta");
+    if (!r.ok) return null;
+    const m = await r.json();
+    if (!m?.exists) return null;
+    return fingerprint(Number(m.mtime), Number(m.size));
+  } catch {
+    return null;
+  }
+};
+
 const flushSave = () => {
   clearTimeout(saveTimer);
+  const project = useStore.getState().project;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(useStore.getState().project));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
   } catch {
     /* 存储满/隐私模式：忽略 */
   }
+  void diskSave(project).then((fp) => {
+    if (fp) lastFingerprint = fp;
+    dirty = false;
+  });
 };
+
+/** 用磁盘工程覆盖内存（外部同步）：重置选中态、回写 localStorage、对齐指纹、清脏标记 */
+const applyDiskProject = (disk: ProjectData) => {
+  const st = useStore.getState();
+  if (JSON.stringify(st.project) === JSON.stringify(disk)) return;
+  applyingExternal = true;
+  st.commit();
+  const merged = linkCaptionsToVoice(disk);
+  useStore.setState({ project: merged, selectedClipId: null, selectedTransition: null });
+  applyingExternal = false;
+  dirty = false;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+  } catch {
+    /* 忽略 */
+  }
+};
+
+/** 轮询：磁盘指纹变了且本地没有未落盘改动 → 拉取覆盖；本地脏则跳过，等落盘后再对齐 */
+const pollSync = async () => {
+  if (initial.imported) return;
+  const fp = await diskMeta();
+  if (fp == null || fp === lastFingerprint) return;
+  if (dirty) return;
+  const disk = await diskLoad();
+  if (!disk || dirty) return;
+  lastFingerprint = fp;
+  applyDiskProject(disk);
+};
+
 useStore.subscribe((s, prev) => {
   if (s.project === prev.project) return;
+  if (!applyingExternal) dirty = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 800);
 });
-window.addEventListener("beforeunload", flushSave);
+window.addEventListener("beforeunload", () => {
+  if (syncTimer) clearInterval(syncTimer);
+  flushSave();
+});
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushSave();
+  else void pollSync(); // 切回本标签/浏览器时立刻查一次，不用等轮询
 });
 // 按清单重新导入的工程立即落盘：否则不改任何东西就刷新会退回旧存档
 if (initial.imported) flushSave();
+
+// 启动后异步拉取磁盘主文件：磁盘为准，覆盖内存与 localStorage；磁盘不存在则保留本地现状。
+// 显式带 ?import=project（要求按清单重建）时不被磁盘旧态覆盖。
+void diskLoad().then((disk) => {
+  if (!disk || initial.imported) return;
+  applyDiskProject(disk);
+  void diskMeta().then((fp) => { if (fp) lastFingerprint = fp; });
+});
+
+// 定时自动同步：1.5s 一轮，跨浏览器改动最迟约 1.5s 落到本窗口
+syncTimer = setInterval(() => void pollSync(), 1500);
 
 export const resetProject = () => {
   useStore.getState().setProject(demoProject());

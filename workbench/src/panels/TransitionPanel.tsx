@@ -41,6 +41,14 @@ export const TransitionPanel: React.FC = () => {
           ? L("拖到时间线上两段素材的交界处，点一下应用到选中片段", "Drag onto a cut, or click to apply to the selected clip")
           : L("拖到时间线上两段素材的交界处（先选中一段素材也可点击应用）", "Drag onto a cut in the timeline")}
       </div>
+      <button
+        className="btn"
+        style={{ width: "100%", marginBottom: 10, whiteSpace: "normal" }}
+        title={L("把所有还没挂转场（硬切/自动）的镜头段统一补成标准叠化；已挂转场的不动", "Add dissolve to every cut that has no transition yet; keep existing ones")}
+        onClick={() => useStore.getState().fillMissingDissolve()}
+      >
+        {L("全部补齐标准叠化（已有转场不动）", "Fill all missing with dissolve")}
+      </button>
       <div className="tr-lib">
         {items.map((it) => (
           <div

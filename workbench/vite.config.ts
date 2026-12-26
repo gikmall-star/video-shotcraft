@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import {
   mkdir as mkdirAsync,
   readFile as readFileAsync,
@@ -71,6 +71,153 @@ const resolvePublicAsset = (rel: string): { abs: string; exists: boolean } => {
   } catch {
     return { abs, exists: true };
   }
+};
+
+/** 导入素材允许的扩展名 → 类型（与 scripts/gen-index.mjs 的 KIND 同口径） */
+const IMPORT_KIND: Record<string, "video" | "image" | "audio"> = {
+  ".mp4": "video", ".webm": "video", ".mov": "video",
+  ".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image", ".gif": "image", ".svg": "image",
+  ".wav": "audio", ".mp3": "audio", ".m4a": "audio", ".aac": "audio", ".ogg": "audio", ".flac": "audio",
+};
+
+/** 解析成片工程 public/ 的真实磁盘路径（proj junction → <工程>/src）；stub 时退回工作台 public。 */
+const projectPublicDir = (): string => {
+  try {
+    const link = path.join(root, "proj");
+    if (lstatSync(link).isSymbolicLink()) {
+      const srcDir = realpathSync(link); // <工程>/src
+      return path.join(path.dirname(srcDir), "public");
+    }
+  } catch {
+    /* stub 或无权限 */
+  }
+  return path.join(root, "public");
+};
+
+/** 工程主文件（跨浏览器共享的那份存档）落盘位置：
+ *  跟成片工程根目录走（proj junction → <工程>/src 的上一级）；stub 时退回工作台根。
+ *  路径后端写死，前端不能传目录，避免越界。 */
+const projectStateFile = (): string => {
+  try {
+    const link = path.join(root, "proj");
+    if (lstatSync(link).isSymbolicLink()) {
+      const srcDir = realpathSync(link); // <工程>/src
+      return path.join(path.dirname(srcDir), ".workbench-project.json");
+    }
+  } catch {
+    /* stub 或无权限 */
+  }
+  return path.join(root, ".workbench-project.json");
+};
+
+/** 工程主文件磁盘持久化：GET /api/project 读、PUT /api/project 整份覆盖写。
+ *  所有浏览器连同一个本地 dev server 时读写同一份磁盘文件，不再各自 localStorage 一套。
+ *  单文件整份覆盖：多浏览器同时开会后写盖先写（当前场景是换浏览器接着改，可接受）。 */
+const projectStatePlugin = (): Plugin => ({
+  name: "wb-project-state",
+  configureServer(server) {
+    server.middlewares.use("/api/project", (req, res) => {
+      const send = (code: number, body: unknown) => {
+        res.statusCode = code;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(body));
+      };
+      const sub = (req.url ?? "/").split("?")[0];
+
+      // 轻量指纹：只回文件 mtime + size，供前端轮询判断磁盘工程是否被别的浏览器改过（不拉整份 JSON）
+      if (req.method === "GET" && sub === "/meta") {
+        statAsync(projectStateFile())
+          .then((st) => send(200, { exists: true, mtime: Math.round(st.mtimeMs), size: st.size }))
+          .catch(() => send(404, { exists: false, mtime: 0, size: 0 }));
+        return;
+      }
+
+      if (req.method === "GET") {
+        readFileAsync(projectStateFile(), "utf8")
+          .then((txt) => {
+            try {
+              const p = JSON.parse(txt);
+              if (p && Array.isArray(p.tracks)) send(200, { project: p });
+              else send(404, { project: null });
+            } catch {
+              send(404, { project: null });
+            }
+          })
+          .catch(() => send(404, { project: null }));
+        return;
+      }
+
+      if (req.method === "PUT") {
+        let raw = "";
+        req.on("data", (c: Buffer) => (raw += c));
+        req.on("end", () => {
+          try {
+            const body = JSON.parse(raw);
+            const project = body?.project;
+            if (!project || !Array.isArray(project.tracks)) {
+              send(400, { ok: false, error: "invalid project" });
+              return;
+            }
+            const file = projectStateFile();
+            mkdirSync(path.dirname(file), { recursive: true });
+            // 先写临时文件再原子改名，避免半截写损坏主文件
+            const tmp = `${file}.tmp`;
+            writeFileSync(tmp, JSON.stringify(project));
+            rmSync(file, { force: true });
+            renameSync(tmp, file);
+            const st = statSync(file);
+            send(200, { ok: true, file, mtime: Math.round(st.mtimeMs), size: st.size });
+          } catch (e) {
+            send(500, { ok: false, error: e instanceof Error ? e.message : String(e) });
+          }
+        });
+        req.on("error", () => { /* 客户端中断：静默 */ });
+        return;
+      }
+
+      send(404, { ok: false });
+    });
+  },
+});
+
+/** 清洗上传文件名：去掉路径分隔符与控制字符，防止越界写入 */
+const safeImportName = (raw: string): string => {
+  const n = path
+    .basename(raw || "")
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
+    .replace(/\s+/g, " ")
+    .trim();
+  return n || "imported";
+};
+
+/** 同目录重名时追加 -1 / -2 … */
+const uniqueImportPath = (dir: string, name: string): string => {
+  const ext = path.extname(name);
+  const stem = name.slice(0, name.length - ext.length);
+  let i = 1;
+  let candidate = name;
+  while (existsSync(path.join(dir, candidate))) {
+    candidate = `${stem}-${i}${ext}`;
+    i += 1;
+  }
+  return path.join(dir, candidate);
+};
+
+/** 确保导入目录就位：工程 public/imported 真实目录，并在工作台 public 下建 junction 桥接，
+ *  让 Vite dev server 静态服务也能直接访问新导入的文件。返回工程侧导入目录绝对路径。 */
+const ensureImportDir = (): string => {
+  const projImport = path.join(projectPublicDir(), "imported");
+  mkdirSync(projImport, { recursive: true });
+  const wbImport = path.join(root, "public", "imported");
+  if (!existsSync(wbImport)) {
+    try {
+      symlinkSync(projImport, wbImport, "junction");
+    } catch {
+      /* 已被占用或无权限：退回直接写工作台 public */
+      return path.join(root, "public", "imported");
+    }
+  }
+  return projImport;
 };
 
 /** 导出成片：dev server 内起 Remotion CLI 渲染，
@@ -402,6 +549,50 @@ const renderExportPlugin = (): Plugin => {
           return;
         }
 
+        // POST /api/asset/import —— 把本机其他目录选的文件导入工程 public/imported，
+        // body 为原始二进制，文件名经 x-filename 头传递（encodeURIComponent）。返回 public 相对路径。
+        if (req.method === "POST" && sub === "/import") {
+          const chunks: Buffer[] = [];
+          let size = 0;
+          const LIMIT = 500 * 1024 * 1024;
+          let aborted = false;
+          req.on("data", (c: Buffer) => {
+            if (aborted) return;
+            size += c.length;
+            if (size > LIMIT) {
+              aborted = true;
+              send(413, { ok: false, error: "file too large" });
+              req.destroy();
+              return;
+            }
+            chunks.push(c);
+          });
+          req.on("end", () => {
+            if (aborted) return;
+            try {
+              const rawName = decodeURIComponent(String(req.headers["x-filename"] ?? ""));
+              const fname = safeImportName(rawName);
+              const ext = path.extname(fname).toLowerCase();
+              const kind = IMPORT_KIND[ext];
+              if (!kind) {
+                send(400, { ok: false, error: "unsupported type", ext });
+                return;
+              }
+              const dir = ensureImportDir();
+              const dest = uniqueImportPath(dir, fname);
+              writeFileSync(dest, Buffer.concat(chunks));
+              const rel = `imported/${path.basename(dest)}`;
+              send(200, { ok: true, file: rel, kind, name: path.basename(dest) });
+            } catch (e) {
+              send(500, { ok: false, error: e instanceof Error ? e.message : String(e) });
+            }
+          });
+          req.on("error", () => {
+            /* 客户端中断：静默 */
+          });
+          return;
+        }
+
         if (req.method !== "POST" || sub !== "/reveal") {
           send(404, { ok: false, error: "notFound" });
           return;
@@ -425,7 +616,7 @@ const renderExportPlugin = (): Plugin => {
 };
 
 export default defineConfig({
-  plugins: [react(), renderExportPlugin()],
+  plugins: [react(), projectStatePlugin(), renderExportPlugin()],
   // 5198：与 video-talkcraft 的工作台（5199）错开，两边可同时开
   // 显式绑 127.0.0.1：只写端口时 vite 有时只监听 ::1，部分客户端（内嵌浏览器）走 IPv4 会 ERR_CONNECTION_REFUSED
   server: { host: true, port: 5198, strictPort: true },

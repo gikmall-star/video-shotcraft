@@ -6,7 +6,7 @@ import { findClip, useStore } from "../store";
 import { MANIFEST } from '../cards/projectCards';
 import { themedProps } from '../theme';
 import { cardName, tx, useT, useTx } from "../i18n";
-import { canReplaceAsset, pickAndReplace } from "../ui/assetActions";
+import { canReplaceAsset, isAssetKey, pickAndReplace } from "../ui/assetActions";
 import { useL } from "../ui/overlays";
 import { hasTransitionProps, transitionTemplates } from "../timeline/Transitions";
 import { normalizeKeyframes, volumeAt, type VolumeKeyframe } from "../types";
@@ -190,6 +190,9 @@ const CustomSelect: React.FC<{
   );
 };
 
+/** 转场区块已专属接管的字段：通用属性区不再重复渲染，避免出现第二份只列旧选项的下拉 */
+const TRANSITION_OWNED_KEYS = new Set(["transKind", "transFrames", "transEase", "motionContinuity"]);
+
 /** 单个属性控件：按 schema 字段类型渲染 */
 const PropControl: React.FC<{
   field: PropField;
@@ -202,7 +205,8 @@ const PropControl: React.FC<{
   switch (field.type) {
     case "text":
       // 素材路径字段：旁边加「选择…」按钮，弹窗从工程素材里挑，不用手填路径
-      if (field.key === "srcOverride" && onPickAsset) {
+      // 字段名走 assetKeyOf 识别（srcOverride / src / file），不再只认 srcOverride
+      if (onPickAsset) {
         return (
           <span className="ctl-row asset-row">
             <input
@@ -646,14 +650,16 @@ export const Inspector: React.FC = () => {
         {card && card.schema.length > 0 && (
           <section>
             <div className="sec-title">{t("insp.contentStyle")}</div>
-            {card.schema.map((field) => (
+            {card.schema
+              .filter((field) => !TRANSITION_OWNED_KEYS.has(field.key))
+              .map((field) => (
               <Row key={field.key} label={tx(field.label)}>
                 <PropControl
                   field={field}
                   value={themedProps(MANIFEST, card, project.themeId, clip.props, project.themeColors)[field.key] ?? field.default}
                   onChange={(v) => updateClipProps(clip.id, { [field.key]: v })}
                   onBegin={begin}
-                  onPickAsset={field.key === "srcOverride" ? () => void pickAndReplace(clip.id) : undefined}
+                  onPickAsset={isAssetKey(card, field.key) ? () => void pickAndReplace(clip.id) : undefined}
                 />
               </Row>
             ))}

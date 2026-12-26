@@ -19,6 +19,10 @@ export const assetKeyOf = (card: CardDef | undefined): string | null => {
 
 export const canReplaceAsset = (cardId: string) => assetKeyOf(CARDS[cardId]) !== null;
 
+/** 某 schema 字段名是否为素材路径字段（srcOverride / src / file），供面板控件按名特判 */
+export const isAssetKey = (card: CardDef | undefined, key: string) =>
+  assetKeyOf(card) === key;
+
 /** 右键「替换素材…」：选素材 → 写回 clip 的 src/file（一步撤销） */
 export const pickAndReplace = async (clipId: string) => {
   const s = useStore.getState();

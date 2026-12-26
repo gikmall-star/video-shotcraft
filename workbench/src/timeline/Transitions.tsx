@@ -17,25 +17,40 @@ export const TRANS_MIME = "application/x-shotcraft-transition";
 export const DEFAULT_TRANS_FRAMES = 12;
 const MAX_TRANS_FRAMES = 60;
 
-/** 转场模板列表：直接吃卡片 schema 里的 select 选项，清单改了模板自动跟着变 */
-const FALLBACK_TEMPLATES = [
+/** 转场模板清单（工作台内置，对标剪映常用转场）：渲染层 Composition.tsx 逐类实现。
+ *  顺序即面板/右键菜单里的分组展示顺序：基础叠化 → 擦除 → 滑动 → 缩放模糊 → 创意。 */
+const TRANSITION_TEMPLATES = [
+  // 基础叠化
+  { value: "dissolve", label: "标准叠化 Dissolve" },
   { value: "softReveal", label: "软揭示 SoftReveal" },
+  { value: "flashWhite", label: "闪白 FlashWhite" },
+  // 擦除
   { value: "wipeLeft", label: "左擦除 WipeLeft" },
-  { value: "slideUp", label: "上滑 SlideUp" },
-  { value: "slideRight", label: "右滑 SlideRight" },
-  { value: "zoomBlur", label: "推拉模糊 ZoomBlur" },
-  { value: "maskReveal", label: "遮罩揭示 MaskReveal" },
+  { value: "wipeRight", label: "右擦除 WipeRight" },
+  { value: "wipeUp", label: "上擦除 WipeUp" },
+  { value: "wipeDown", label: "下擦除 WipeDown" },
   { value: "diagonalWipe", label: "对角擦除 DiagonalWipe" },
+  { value: "maskReveal", label: "圆形揭示 MaskReveal" },
+  { value: "rectReveal", label: "矩形揭示 RectReveal" },
+  // 滑动
+  { value: "slideUp", label: "上滑 SlideUp" },
+  { value: "slideDown", label: "下滑 SlideDown" },
+  { value: "slideLeft", label: "左滑 SlideLeft" },
+  { value: "slideRight", label: "右滑 SlideRight" },
+  // 缩放 / 模糊
+  { value: "zoomBlur", label: "推拉模糊 ZoomBlur" },
+  { value: "zoomIn", label: "推近 ZoomIn" },
+  { value: "zoomOut", label: "拉远 ZoomOut" },
+  { value: "blurFade", label: "模糊叠化 BlurFade" },
   { value: "swirlBlur", label: "漩涡模糊 SwirlBlur" },
+  { value: "rotateIn", label: "旋转入场 RotateIn" },
+  // 创意
+  { value: "blinds", label: "百叶窗 Blinds" },
+  { value: "flipPage", label: "翻页 FlipPage" },
 ];
 
-export const transitionTemplates = (): { value: string; label: string }[] => {
-  const card = CARDS["ep2-shot"] ?? Object.values(CARDS).find((c) => c.schema.some((f) => f.key === "transKind"));
-  const field = card?.schema.find((f) => f.key === "transKind");
-  if (field && field.type === "select" && field.options.length > 1)
-    return field.options.filter((o) => o.value !== "");
-  return FALLBACK_TEMPLATES;
-};
+export const transitionTemplates = (): { value: string; label: string }[] =>
+  TRANSITION_TEMPLATES;
 
 /** 这一段素材能不能挂转场（清单里声明了 transFrames 属性） */
 export const hasTransitionProps = (clip: ClipData): boolean => {
@@ -131,7 +146,8 @@ const BoxView: React.FC<{ box: TransitionBox; ppf: number }> = ({ box, ppf }) =>
    *  否则 12 帧在「适配全片」这种视角下只有 7px，看起来就是一条线——这正是“拖进来只出现一根线”的根因 */
   const realW = box.frames * 2 * ppf;
   const tiny = !isCut && realW < 26;
-  const widthPx = isCut ? 0 : Math.max(26, realW);
+  // 缩到 compact（适配全片）时去掉 26px 保底宽，转场框按真实帧宽缩成细条
+  const widthPx = isCut ? 0 : Math.max(ppf < 1 ? 7 : 26, realW);
   const leftPx = isCut ? box.cut * ppf : box.cut * ppf - widthPx / 2;
 
   const openMenu = (x: number, y: number) => {
@@ -148,7 +164,7 @@ const BoxView: React.FC<{ box: TransitionBox; ppf: number }> = ({ box, ppf }) =>
         })),
         { id: "s0", sep: true },
         { id: "k:", label: L("恢复原片自动", "Restore auto") },
-        { id: "d0", label: L("设为硬切（删除转场）", "Hard cut (remove)") },
+        { id: "d0", label: L("删除转场（硬切）", "Remove transition (hard cut)"), danger: true },
         { id: "s1", sep: true },
         { id: "copyT", label: L("复制这个转场的参数", "Copy transition params") },
         {
@@ -165,7 +181,11 @@ const BoxView: React.FC<{ box: TransitionBox; ppf: number }> = ({ box, ppf }) =>
       ],
       (id) => {
         if (id.startsWith("k:")) applyTransition(box.cur.id, id.slice(2), box.frames);
-        else if (id === "d0") applyTransition(box.cur.id, null, 0);
+        else if (id === "d0") {
+          // 删除转场 = 两段直接硬切；清掉选中态，避免残留高亮线、面板停在转场
+          applyTransition(box.cur.id, null, 0);
+          useStore.getState().selectTransition(null);
+        }
         else if (id === "hideMarks") useStore.getState().setShowCutMarks(false);
         else if (id === "copyT") useStore.getState().copyTransition(box.cur.id);
         else if (id === "pasteT") useStore.getState().pasteTransition(box.cur.id);
@@ -176,12 +196,18 @@ const BoxView: React.FC<{ box: TransitionBox; ppf: number }> = ({ box, ppf }) =>
     );
   };
 
-  /** 拖框（左右都行）：按指针离切点的距离换算帧数，向两边对称张开 */
+  /** 拖框（左右都行）：按落点相对整框中心判侧，再换算帧数向两边对称张开。
+   *  框以切点为中心：右半/右手柄向右拖 → 加宽；左半/左手柄向左拖 → 加宽（两侧符号相反）。
+   *  判侧基准取父级 .tr-box 的整框中点，不能用 5px 窄手柄自身 rect 中点（手柄太窄，落点稍偏就误判）。 */
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     selectTransition(box.cur.id);
     useStore.getState().setPlayhead(box.cut);
+    const boxEl = (e.currentTarget as HTMLElement).closest(".tr-box") as HTMLElement;
+    const rect = boxEl.getBoundingClientRect();
+    const side: "l" | "r" = e.clientX < rect.left + rect.width / 2 ? "l" : "r";
+    const sign = side === "l" ? -1 : 1;
     const startX = e.clientX;
     const startFrames = box.frames;
     let moved = false;
@@ -198,7 +224,7 @@ const BoxView: React.FC<{ box: TransitionBox; ppf: number }> = ({ box, ppf }) =>
       }
       const next = Math.max(
         0,
-        Math.min(MAX_TRANS_FRAMES, Math.round(startFrames + dx / (2 * ppf))),
+        Math.min(MAX_TRANS_FRAMES, Math.round(startFrames + sign * dx / (2 * ppf))),
       );
       useStore.getState().updateClipProps(box.cur.id, { transFrames: String(next) });
     };

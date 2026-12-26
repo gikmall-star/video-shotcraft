@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { MEDIA_ITEMS } from '../mediaManifest';
+import { MEDIA_ITEMS, type MediaItem } from '../mediaManifest';
 import { useLocale } from '../i18n';
 
 /** 右键菜单 / 素材选择器：一个模块级 UI 层，任何面板都能调，
@@ -136,23 +136,66 @@ const MenuList: React.FC<{ menu: NonNullable<MenuState> }> = ({ menu }) => {
   );
 };
 
+/** 本会话内从本机其他目录导入的素材：清单由构建期静态生成，导入的新文件先挂在这里，
+ *  让当前会话再次打开选择窗口时也能看到（下次重新生成索引后归入正式清单）。 */
+const extraImports: MediaItem[] = [];
+
 const Picker: React.FC = () => {
   const picker = useUI((s) => s.picker);
   const closePicker = useUI((s) => s.closePicker);
   const L = useL();
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | 'image' | 'video' | 'audio'>('all');
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (picker) {
       setQ('');
       setKind(picker.kind === 'audio' ? 'audio' : 'all');
+      setBusy(false);
     }
   }, [picker]);
 
+  const accept =
+    picker?.kind === 'audio'
+      ? '.wav,.mp3,.m4a,.aac,.ogg,.flac'
+      : '.png,.jpg,.jpeg,.webp,.gif,.svg,.mp4,.webm,.mov';
+
+  const onPickLocal = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = ''; // 清空 value，保证再次选同一文件也能触发 change
+    if (!f) return;
+    setBusy(true);
+    try {
+      const buf = await f.arrayBuffer();
+      const r = await fetch('/api/asset/import', {
+        method: 'POST',
+        headers: {
+          'x-filename': encodeURIComponent(f.name),
+          'content-type': f.type || 'application/octet-stream',
+        },
+        body: buf,
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || !data.file) throw new Error(data?.error ?? String(r.status));
+      extraImports.push({
+        file: data.file,
+        dir: 'imported',
+        name: data.name ?? f.name,
+        kind: data.kind,
+      });
+      closePicker(data.file);
+    } catch (err) {
+      window.alert(L('导入失败：', 'Import failed: ') + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const items = useMemo(() => {
     if (!picker) return [];
-    const pool = MEDIA_ITEMS.filter((m) =>
+    const pool = [...extraImports, ...MEDIA_ITEMS].filter((m) =>
       picker.kind === 'audio' ? m.kind === 'audio' : m.kind !== 'audio',
     );
     const k = q.trim().toLowerCase();
@@ -163,7 +206,7 @@ const Picker: React.FC = () => {
   }, [picker, q, kind]);
 
   if (!picker) return null;
-  const total = MEDIA_ITEMS.filter((m) =>
+  const total = [...extraImports, ...MEDIA_ITEMS].filter((m) =>
     picker.kind === 'audio' ? m.kind === 'audio' : m.kind !== 'audio',
   ).length;
 
@@ -200,6 +243,21 @@ const Picker: React.FC = () => {
                 {k === 'all' ? L('全部', 'All') : k === 'image' ? L('图片', 'Image') : k === 'video' ? L('视频', 'Video') : L('音频', 'Audio')}
               </button>
             ))}
+          <button
+            className="btn"
+            disabled={busy}
+            title={L('从本机其他目录选择文件（自动导入工程素材库）', 'Pick a file from another local folder (imported into the project)')}
+            onClick={() => fileRef.current?.click()}
+          >
+            {busy ? L('导入中…', 'Importing…') : L('📁 本机其他目录', '📁 From disk')}
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept={accept}
+            style={{ display: 'none' }}
+            onChange={onPickLocal}
+          />
         </div>
         <div className="picker-grid">
           {items.map((m) => (
